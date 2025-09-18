@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: AWS Documentation Search API using MCP Server
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: python3.12
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    Description: Environment name
+
+Resources:
+  AWSDocsSearchFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aws-documentation-mcp-lambda-search-${Environment}"
+      CodeUri: .
+      Handler: lambda_function.lambda_handler
+      Runtime: python3.12
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          FASTMCP_LOG_LEVEL: ERROR
+          AWS_DOCUMENTATION_PARTITION: aws
+      Events:
+        SearchApiGet:
+          Type: Api
+          Properties:
+            Path: /search
+            Method: get
+            RestApiId: !Ref AWSDocsApi
+        SearchApiPost:
+          Type: Api
+          Properties:
+            Path: /search
+            Method: post
+            RestApiId: !Ref AWSDocsApi
+        SearchApiOptions:
+          Type: Api
+          Properties:
+            Path: /search
+            Method: options
+            RestApiId: !Ref AWSDocsApi
+
+  AWSDocsApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "aws-documentation-mcp-lambda-search-api-${Environment}"
+      StageName: !Ref Environment
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+        AllowOrigin: "'*'"
+      DefinitionBody:
+        swagger: "2.0"
+        info:
+          title: AWS Documentation Search API
+          version: "1.0"
+        paths:
+          /search:
+            get:
+              summary: Search AWS documentation
+              parameters:
+                - name: q
+                  in: query
+                  required: true
+                  type: string
+                  description: Search query
+                - name: limit
+                  in: query
+                  required: false
+                  type: integer
+                  default: 5
+                  minimum: 1
+                  maximum: 20
+                  description: Maximum number of results
+              produces:
+                - application/json
+              responses:
+                "200":
+                  description: Successful search results
+                "400":
+                  description: Bad request
+                "500":
+                  description: Internal server error
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AWSDocsSearchFunction.Arn}/invocations"
+            post:
+              summary: Search AWS documentation
+              consumes:
+                - application/json
+              produces:
+                - application/json
+              parameters:
+                - name: body
+                  in: body
+                  required: true
+                  schema:
+                    type: object
+                    properties:
+                      query:
+                        type: string
+                      limit:
+                        type: integer
+                        minimum: 1
+                        maximum: 20
+                        default: 5
+                    required:
+                      - query
+              responses:
+                "200":
+                  description: Successful search results
+                "400":
+                  description: Bad request
+                "500":
+                  description: Internal server error
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AWSDocsSearchFunction.Arn}/invocations"
+            options:
+              summary: CORS preflight
+              responses:
+                "200":
+                  description: CORS headers
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AWSDocsSearchFunction.Arn}/invocations"
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub "https://${AWSDocsApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/search"
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiUrl"
+
+  LambdaFunction:
+    Description: Lambda Function ARN
+    Value: !GetAtt AWSDocsSearchFunction.Arn
+    Export:
+      Name: !Sub "${AWS::StackName}-LambdaArn"
